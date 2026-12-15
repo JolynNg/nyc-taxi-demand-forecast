@@ -1,0 +1,41 @@
+{
+  "features": [
+    "lag_24",
+    "lag_48",
+    "lag_168",
+    "lag_336",
+    "same_hour_week_mean_4w",
+    "same_hour_week_std_4w",
+    "same_hour_day_mean_7d",
+    "mean_24h_lag24",
+    "mean_4w_lag24",
+    "dropoffs_lag_24",
+    "hour",
+    "dow",
+    "is_weekend",
+    "hour_of_week",
+    "holiday_type",
+    "day_before_major",
+    "day_after_major",
+    "zone_id",
+    "service_zone",
+    "borough",
+    "event_in_progress",
+    "event_end_this_hour",
+    "event_end_prev_hour",
+    "event_capacity_k"
+  ],
+  "params": {
+    "objective": "poisson",
+    "learning_rate": 0.05,
+    "num_leaves": 127,
+    "min_data_in_leaf": 100,
+    "feature_fraction": 0.8,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambda_l2": 1.0,
+    "verbose": -1,
+    "seed": 42,
+    "num_threads": 8
+  }
+}

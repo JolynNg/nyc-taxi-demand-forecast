@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taxi demand forecast viewer</title>
+<style>
+  :root {
+    --text: #191919; --text2: #666; --grid: #e6e6e6; --surface: #fff; --panel: #f6f8fb;
+    --c1: #257de0; --actual: #191919; --warn-bg: #fff6e0; --warn: #8a5a00; --ok: #0a7d1c;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: var(--text); background: var(--surface); }
+  header { padding: 18px 24px 6px; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  .sub { color: var(--text2); font-size: 13px; }
+  .controls { position: sticky; top: 0; z-index: 20; background: var(--surface); display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 10px 24px; border-bottom: 1px solid var(--grid); }
+  .controls label { font-size: 12px; color: var(--text2); display: flex; align-items: center; gap: 6px; }
+  .controls input, .controls select, .controls button { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid #ccc; border-radius: 6px; background: #fff; color: var(--text); }
+  .controls button { cursor: pointer; }
+  .controls button:hover { background: var(--panel); }
+  .controls button:disabled { opacity: .4; cursor: default; }
+  .seg { display: inline-flex; border: 1px solid #ccc; border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; border-right: 1px solid #ccc; }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"] { background: var(--c1); color: #fff; }
+  main { padding: 12px 24px 40px; }
+  .status { padding: 8px 12px; border-radius: 6px; background: var(--panel); margin-bottom: 12px; font-size: 13px; }
+  .status .warn { display: block; margin-top: 4px; color: var(--warn); }
+  .status.has-warn { background: var(--warn-bg); }
+  .ok { color: var(--ok); font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .kpi { border: 1px solid var(--grid); border-radius: 8px; padding: 10px 12px; }
+  .kpi .v { font-size: 22px; font-weight: 700; }
+  .kpi .l { font-size: 12px; color: var(--text2); }
+  .kpi .d { font-size: 12px; color: var(--text2); margin-top: 2px; }
+  .chartbox { border: 1px solid var(--grid); border-radius: 8px; padding: 10px 12px 4px; margin-bottom: 14px; position: relative; }
+  .chartbox h2, .tablehead h2 { font-size: 15px; margin: 0; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text2); margin: 4px 0; align-items: center; flex-wrap: wrap; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 5px; }
+  .swline { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--actual); vertical-align: 3px; margin-right: 5px; }
+  svg text { font-size: 11px; fill: var(--text2); }
+  .tablehead { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-bottom: 6px; flex-wrap: wrap; }
+  .scale { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text2); }
+  .scale .bar { width: 180px; height: 10px; border-radius: 2px; }
+  .tablewrap { overflow: auto; max-height: 72vh; border: 1px solid var(--grid); border-radius: 8px; }
+  table { border-collapse: separate; border-spacing: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 5px; white-space: nowrap; }
+  thead th { position: sticky; top: 0; background: #f3f6fa; z-index: 2; font-weight: 600; text-align: right; border-bottom: 1px solid var(--grid); }
+  thead th.zone, thead th.boro { text-align: left; }
+  thead th.zone { left: 0; z-index: 3; }
+  td.zone { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 190px; max-width: 210px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--grid); }
+  td.zone small { color: var(--text2); }
+  td.boro { color: var(--text2); }
+  td.c { text-align: right; min-width: 38px; border-right: 2px solid #fff; border-bottom: 2px solid #fff; }
+  td.tot { text-align: right; font-weight: 600; border-left: 1px solid var(--grid); background: #fafbfc; }
+  tbody tr:hover td.zone, tbody tr:hover td.boro { background: #eef5fd; }
+  #tip { position: fixed; pointer-events: none; background: #191919; color: #fff; padding: 7px 9px; border-radius: 6px; font-size: 12px; line-height: 1.4; z-index: 50; display: none; max-width: 300px; }
+  #tip b { font-weight: 600; }
+  .note { color: var(--text2); font-size: 12px; margin-top: 10px; }
+  @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hourly yellow-taxi pickup forecast, every NYC taxi zone</h1>
+  <div class="sub" id="sub"></div>
+</header>
+
+<div class="controls">
+  <label>Forecast day
+    <button id="prev" title="Previous day" aria-label="Previous day">◀</button>
+    <input type="date" id="date" min="2023-11-01" max="2023-12-31">
+    <button id="next" title="Next day" aria-label="Next day">▶</button>
+  </label>
+  <label>Show
+    <span class="seg" role="group" aria-label="Values shown in the table">
+      <button data-view="f" aria-pressed="true">Forecast</button>
+      <button data-view="a" aria-pressed="false">Actual</button>
+      <button data-view="d" aria-pressed="false">Forecast − actual</button>
+    </span>
+  </label>
+  <label>Borough <select id="boro"><option value="">All</option></select></label>
+  <label>Zone <input type="search" id="q" placeholder="name or ID" size="14"></label>
+  <label>Sort <select id="sort">
+    <option value="busy">Busiest first (forecast)</option>
+    <option value="id">Zone ID</option>
+    <option value="err">Largest error first</option>
+  </select></label>
+  <button id="dl">Download this day (CSV)</button>
+</div>
+
+<main>
+  <div class="status" id="status"></div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="chartbox">
+    <h2>Citywide pickups per hour</h2>
+    <div class="legend"><span><span class="sw" style="background:var(--c1)"></span>Forecast (made at 00:00)</span><span><span class="swline"></span>Actual</span></div>
+    <svg id="chart" width="100%" height="190" role="img" aria-label="Citywide forecast and actual pickups per hour"></svg>
+  </div>
+
+  <div class="tablehead">
+    <h2 id="tabletitle"></h2>
+    <div class="scale" id="scale"></div>
+  </div>
+  <div class="tablewrap"><table id="tbl"></table></div>
+  <p class="note">
+    The table shows forecasts rounded to whole pickups. The model's exact output is an <b>expected</b> count (for example 0.3 in a quiet zone, shown here as 0),
+    which you can see by hovering over a cell. The day total is the sum of the exact values.
+    Every number comes from the deployed midnight job (<code>deployment/predict.py</code>): history cut at 00:00, the same 24 features,
+    the same model and checks. Only 1 November – 31 December 2023 can be selected. The model was trained on January–October,
+    so forecasts for those months would be scored on data it learned from.
+  </p>
+</main>
+<div id="tip"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const Z = DATA.zones, NZ = Z.length;
+const byDate = Object.fromEntries(DATA.days.map(d => [d.date, d]));
+const dates = DATA.days.map(d => d.date);
+const $ = id => document.getElementById(id);
+const state = { date: dates[0], view: "f", boro: "", q: "", sort: "busy" };
+
+// ---------- formatting
+const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const fmtCount = v => Math.abs(v) < 10 ? (Math.round(v * 10) / 10).toFixed(1) : nf0.format(v);
+const fmtSigned = v => (v > 0 ? "+" : v < 0 ? "−" : "") + fmtCount(Math.abs(v));
+// table cells: whole pickups (the exact expected value is in the tooltip)
+const fmtInt = v => nf0.format(Math.round(v));
+const fmtSignedInt = v => { const r = Math.round(v); return (r > 0 ? "+" : r < 0 ? "−" : "") + nf0.format(Math.abs(r)); };
+const pct = (v, d = 1) => (v * 100).toFixed(d) + "%";
+const hh = h => String(h).padStart(2, "0") + ":00";
+const dayLabel = s => new Date(s + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+// ---------- colour scales (blue ramp for counts; blue <-> red with a grey midpoint for differences)
+const SEQ = ["#f7fafd", "#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"];
+const NEG = ["#efefef", "#b6d5f8", "#519ced", "#1b64be"];   // forecast below actual
+const POS = ["#efefef", "#f6c1c1", "#ec4647", "#a82324"];   // forecast above actual
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function ramp(stops, t) {
+  t = Math.max(0, Math.min(1, t)); const x = t * (stops.length - 1), i = Math.min(Math.floor(x), stops.length - 2), f = x - i;
+  const a = hex(stops[i]), b = hex(stops[i + 1]);
+  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(",")})`;
+}
+function quantile(arr, q) { const s = Float64Array.from(arr).sort(); return s[Math.min(s.length - 1, Math.floor(q * s.length))] || 1; }
+
+// ---------- data for the selected day
+function dayArrays(d) {
+  const f = d.f.map(v => v / 10), a = d.a;
+  const dif = a ? f.map((v, i) => v - a[i]) : null;
+  return { f, a, dif };
+}
+
+// ---------- header, status and KPIs
+function renderSummary(d, A) {
+  const fT = d.total;
+  $("sub").textContent = `Simulated midnight runs of the deployed model (LightGBM, ${DATA.model.features} features, trained ${DATA.model.trained_on.split(" (")[0]}) · out-of-time test period, 1 Nov – 31 Dec 2023`;
+  const warns = [];
+  if (d.source !== "model") warns.push(`A safety check failed (${d.source.replace("fallback: ", "")}); a simple backup forecast was issued instead.`);
+  if (d.alerts.length) warns.push(`Possible recording outage in yesterday's data (${d.alerts.length} hour${d.alerts.length > 1 ? "s" : ""}: ${d.alerts[0]}). The forecast is still made; check the data feed.`);
+  if (d.major_holiday) warns.push(`${d.holiday}: a major holiday. The training data (2023 only) contains few holidays, so treat this forecast with care.`);
+  else if (d.holiday) warns.push(`${d.holiday}: a minor holiday.`);
+  $("status").className = "status" + (warns.length ? " has-warn" : "");
+  $("status").innerHTML = `<b>${dayLabel(d.date)}</b> · forecast made at 00:00 from data up to ${d.last_data} · ` +
+    (d.source === "model" ? `<span class="ok">✓ trained model, all checks passed</span>` : `<b>backup forecast</b>`) +
+    warns.map(w => `<span class="warn">⚠ ${w}</span>`).join("");
+
+  const hourF = d.hour_f;
+  const peak = hourF.indexOf(Math.max(...hourF));
+  const k = [];
+  k.push(["Forecast pickups", nf0.format(fT), "whole city, whole day"]);
+  if (A.a) {
+    const aT = d.actual_total, bias = d.bias, wape = d.wape, ref = DATA.model.test_wape;
+    k.push(["Actual pickups", nf0.format(aT), "known because the day is in the past"]);
+    k.push(["Forecast vs actual", (bias > 0 ? "+" : "") + pct(bias, 2),
+            Math.abs(bias) < 0.03 ? "the daily total was close" : bias < 0 ? "too low: more passengers than planned" : "too high: fewer passengers than planned"]);
+    k.push(["Zone-hour error (WAPE)", pct(wape, 2),
+            `off by ~${Math.round(wape * 100)} per 100 pickups` + (ref ? ` · test average ${pct(ref, 2)}` : "")]);
+  }
+  k.push(["Busiest hour", hh(peak), `about ${nf0.format(hourF[peak])} pickups citywide`]);
+  $("kpis").innerHTML = k.map(([l, v, d]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
+}
+
+// ---------- citywide hourly chart (SVG): bars = forecast, line = actual
+function renderChart(d) {
+  const svg = $("chart"), W = svg.clientWidth || 900, H = 190, m = { l: 48, r: 10, t: 8, b: 24 };
+  const hourF = d.hour_f, hourA = d.hour_a || null;
+  const max = Math.max(...hourF, ...(hourA || [0])) * 1.08, iw = W - m.l - m.r, ih = H - m.t - m.b, bw = iw / 24;
+  const y = v => m.t + ih - (v / max) * ih, x = h => m.l + h * bw;
+  const step = max > 8000 ? 2500 : max > 4000 ? 1000 : 500;
+  let s = "";
+  for (let v = 0; v <= max; v += step) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#eee"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${nf0.format(v)}</text>`;
+  hourF.forEach((v, h) => {
+    const top = y(v), r = Math.min(4, (y(0) - top) / 2);
+    s += `<path d="M${x(h) + 2},${y(0)} V${top + r} q0,-${r} ${r},-${r} H${x(h) + bw - 2 - r} q${r},0 ${r},${r} V${y(0)} Z" fill="#257de0"/>`;
+    if (h % 3 === 0) s += `<text x="${x(h) + bw / 2}" y="${H - 6}" text-anchor="middle">${hh(h)}</text>`;
+  });
+  if (hourA) {
+    s += `<polyline fill="none" stroke="#191919" stroke-width="2" points="${hourA.map((v, h) => `${x(h) + bw / 2},${y(v)}`).join(" ")}"/>`;
+    hourA.forEach((v, h) => s += `<circle cx="${x(h) + bw / 2}" cy="${y(v)}" r="3" fill="#191919" stroke="#fff" stroke-width="1.5"/>`);
+  }
+  s += `<line id="xh" x1="0" x2="0" y1="${m.t}" y2="${y(0)}" stroke="#999" stroke-dasharray="3,3" visibility="hidden"/>`;
+  hourF.forEach((_, h) => s += `<rect data-h="${h}" x="${x(h)}" y="${m.t}" width="${bw}" height="${ih}" fill="transparent"/>`);
+  svg.innerHTML = s;
+  svg.querySelectorAll("rect[data-h]").forEach(r => {
+    const h = +r.dataset.h;
+    r.addEventListener("mousemove", e => {
+      const xh = $("xh"); xh.setAttribute("x1", x(h) + bw / 2); xh.setAttribute("x2", x(h) + bw / 2); xh.setAttribute("visibility", "visible");
+      showTip(e, `<b>${hh(h)}–${hh(h + 1 === 24 ? 0 : h + 1)}</b><br>Forecast: ${nf0.format(hourF[h])}` +
+        (hourA ? `<br>Actual: ${nf0.format(hourA[h])}<br>Difference: ${fmtSigned(hourF[h] - hourA[h])} (${pct(hourF[h] / hourA[h] - 1)})` : ""));
+    });
+    r.addEventListener("mouseleave", () => { $("xh").setAttribute("visibility", "hidden"); hideTip(); });
+  });
+}
+
+// ---------- zone x hour table
+function renderTable(d, A) {
+  const view = state.view === "a" && !A.a ? "f" : state.view;
+  const vals = view === "f" ? A.f : view === "a" ? A.a : A.dif;
+  const q = state.q.trim().toLowerCase();
+  let rows = Z.map((z, i) => ({ i, z,
+    tot: vals.slice(i * 24, i * 24 + 24).reduce((s, v) => s + v, 0),
+    busy: A.f.slice(i * 24, i * 24 + 24).reduce((s, v) => s + v, 0),
+    err: A.dif ? A.dif.slice(i * 24, i * 24 + 24).reduce((s, v) => s + Math.abs(v), 0) : 0 }))
+    .filter(r => (!state.boro || r.z.borough === state.boro) &&
+                 (!q || r.z.zone.toLowerCase().includes(q) || String(r.z.zone_id) === q));
+  rows.sort(state.sort === "id" ? (a, b) => a.z.zone_id - b.z.zone_id : state.sort === "err" ? (a, b) => b.err - a.err : (a, b) => b.busy - a.busy);
+
+  const scaleMax = view === "d" ? quantile(vals.map(Math.abs), 0.995) : quantile(vals, 0.995);
+  const color = v => view === "d" ? (v < 0 ? ramp(NEG, Math.sqrt(-v / scaleMax)) : ramp(POS, Math.sqrt(v / scaleMax))) : ramp(SEQ, Math.sqrt(v / scaleMax));
+  const dark = v => (view === "d" ? Math.sqrt(Math.abs(v) / scaleMax) : Math.sqrt(v / scaleMax)) > (view === "d" ? 0.72 : 0.62);
+  const fmt = view === "d" ? fmtSignedInt : fmtInt;
+
+  const title = { f: "Forecast pickups", a: "Actual pickups", d: "Forecast minus actual pickups" }[view];
+  $("tabletitle").textContent = `${title} by zone and hour · ${rows.length} of ${NZ} zones`;
+  $("scale").innerHTML = view === "d"
+    ? `forecast too low <span class="bar" style="background:linear-gradient(90deg,${[...NEG].reverse().join(",")},${POS.slice(1).join(",")})"></span> forecast too high`
+    : `0 <span class="bar" style="background:linear-gradient(90deg,${SEQ.join(",")})"></span> ${nf0.format(scaleMax)}+ pickups per hour`;
+
+  let h = `<thead><tr><th class="zone">Zone</th><th class="boro">Borough</th>` +
+    Array.from({ length: 24 }, (_, k) => `<th>${String(k).padStart(2, "0")}</th>`).join("") + `<th>Day total</th></tr></thead><tbody>`;
+  for (const r of rows) {
+    h += `<tr><td class="zone" title="${r.z.zone} (zone ${r.z.zone_id}, ${r.z.service_zone})">${r.z.zone} <small>${r.z.zone_id}</small></td><td class="boro">${r.z.borough}</td>`;
+    for (let k = 0; k < 24; k++) {
+      const v = vals[r.i * 24 + k];
+      h += `<td class="c" data-i="${r.i * 24 + k}" style="background:${color(v)};${dark(v) ? "color:#fff" : ""}">${fmt(v)}</td>`;
+    }
+    h += `<td class="tot">${fmt(r.tot)}</td></tr>`;
+  }
+  $("tbl").innerHTML = h + "</tbody>";
+}
+
+// cell tooltip (one delegated listener)
+$("tbl").addEventListener("mousemove", e => {
+  const c = e.target.closest("td.c"); if (!c) return hideTip();
+  const i = +c.dataset.i, z = Z[Math.floor(i / 24)], k = i % 24, A = dayArrays(byDate[state.date]);
+  let t = `<b>${z.zone}</b> (zone ${z.zone_id}, ${z.borough})<br>${hh(k)}–${hh((k + 1) % 24)}<br>Forecast: ${(Math.round(A.f[i] * 10) / 10).toFixed(1)} expected pickups`;
+  if (A.a) t += `<br>Actual: ${A.a[i]}<br>Difference: ${(A.dif[i] > 0 ? "+" : A.dif[i] < 0 ? "−" : "") + Math.abs(A.dif[i]).toFixed(1)}`;
+  showTip(e, t);
+});
+$("tbl").addEventListener("mouseleave", hideTip);
+function showTip(e, html) { const t = $("tip"); t.innerHTML = html; t.style.display = "block";
+  const x = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8), y = e.clientY + 16 + t.offsetHeight > innerHeight ? e.clientY - t.offsetHeight - 10 : e.clientY + 16;
+  t.style.left = x + "px"; t.style.top = y + "px"; }
+function hideTip() { $("tip").style.display = "none"; }
+
+// ---------- CSV download of the selected day (same columns as forecast.csv, plus actual pickups)
+$("dl").addEventListener("click", () => {
+  const d = byDate[state.date], A = dayArrays(d);
+  const esc = s => /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  let csv = "zone_id,zone,borough,service_zone,datetime,hour,predicted_pickups,actual_pickups\n";
+  Z.forEach((z, zi) => { for (let k = 0; k < 24; k++) { const i = zi * 24 + k;
+    csv += `${z.zone_id},${esc(z.zone)},${esc(z.borough)},${esc(z.service_zone)},${d.date} ${hh(k)}:00,${k},${A.f[i].toFixed(1)},${A.a ? A.a[i] : ""}\n`; } });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `forecast_${d.date}.csv`; a.click(); URL.revokeObjectURL(a.href);
+});
+
+// ---------- controls
+let render = function () {
+  const d = byDate[state.date], A = dayArrays(d);
+  $("date").value = state.date;
+  $("prev").disabled = state.date === dates[0]; $("next").disabled = state.date === dates[dates.length - 1];
+  document.querySelector('[data-view="a"]').disabled = document.querySelector('[data-view="d"]').disabled = !A.a;
+  renderSummary(d, A);
+  renderChart(d);
+  renderTable(d, A);
+}
+$("date").addEventListener("change", e => {
+  if (byDate[e.target.value]) { state.date = e.target.value; render(); }
+  else { alert("Choose a day between 1 November and 31 December 2023 (the out-of-time test period)."); $("date").value = state.date; }
+});
+$("prev").addEventListener("click", () => { state.date = dates[dates.indexOf(state.date) - 1]; render(); });
+$("next").addEventListener("click", () => { state.date = dates[dates.indexOf(state.date) + 1]; render(); });
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+  state.view = b.dataset.view; document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", x === b)); renderTable(byDate[state.date], dayArrays(byDate[state.date]));
+}));
+[...new Set(Z.map(z => z.borough))].sort().forEach(b => $("boro").insertAdjacentHTML("beforeend", `<option>${b}</option>`));
+$("boro").addEventListener("change", e => { state.boro = e.target.value; renderTable(byDate[state.date], dayArrays(byDate[state.date])); });
+$("q").addEventListener("input", e => { state.q = e.target.value; renderTable(byDate[state.date], dayArrays(byDate[state.date])); });
+$("sort").addEventListener("change", e => { state.sort = e.target.value; renderTable(byDate[state.date], dayArrays(byDate[state.date])); });
+addEventListener("resize", () => renderChart(byDate[state.date]));
+// a link can open a given day and view, e.g. forecast_viewer.html#date=2023-11-23&view=d
+const hp = new URLSearchParams(location.hash.slice(1));
+state.date = byDate[hp.get("date")] ? hp.get("date") : dates.includes("2023-12-15") ? "2023-12-15" : dates[0];
+if (["f", "a", "d"].includes(hp.get("view"))) {
+  state.view = hp.get("view");
+  document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", x.dataset.view === state.view));
+}
+const _render = render;
+render = () => { _render(); history.replaceState(null, "", `#date=${state.date}&view=${state.view}`); };
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => history.replaceState(null, "", `#date=${state.date}&view=${state.view}`)));
+render();
+</script>
+</body>
+</html>

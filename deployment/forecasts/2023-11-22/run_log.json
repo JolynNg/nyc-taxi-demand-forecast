@@ -1,0 +1,28 @@
+{
+  "forecast_day": "2023-11-22",
+  "made_at": "2023-11-22 00:00 (simulated)",
+  "last_data_used": "2023-11-21 23:00",
+  "model": "lgbm_final.txt",
+  "model_trees": 2755,
+  "features": 24,
+  "forecast_source": "model",
+  "suspected_outage_hours_yesterday": [],
+  "warnings": [],
+  "forecast_total_pickups": 97179,
+  "checks": {
+    "input schema valid": true,
+    "no data from the forecast day or later used": true,
+    "263 zones x 24 hours, each exactly once": true,
+    "feature names and order match the model": true,
+    "no unseen categories": true,
+    "forecasts finite and non-negative": true,
+    "share of missing history features": 0.0,
+    "previous day complete in the history feed": true
+  },
+  "run_seconds": 0.41,
+  "evaluation (once the day is over)": {
+    "actual_total_pickups": 89903,
+    "WAPE": 0.2513,
+    "bias": 0.0809
+  }
+}

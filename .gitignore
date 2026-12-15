@@ -1,0 +1,10 @@
+# not part of the submission
+.venv/
+data/
+outputs/*.parquet
+outputs/experiments/
+docs/PLAN.md
+__pycache__/
+*.pyc
+.DS_Store
+.ipynb_checkpoints/
